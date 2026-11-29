@@ -763,6 +763,7 @@
 <script src="/auth.js"></script>
 <script src="/family-auth.js"></script>
 <script src="/push-notifications.js" defer></script>
+<script src="/calendar-voice.js" defer></script>
 <script>
 // ==============================================================================
 // No database URLs or keys live here anymore — on purpose. The browser only
@@ -3366,6 +3367,7 @@ function renderModal(){
           ${(state.activityLibrary||[]).map(n=>`<option value="${escapeHtml(n)}"></option>`).join('')}
         </datalist>
       </div>
+      ${!editing && isParentLoggedIn() && !tracklineAuth.demo && window.tracklineCalendarVoice ? tracklineCalendarVoice.controls() : ''}
       <div class="field">
         <label>Whose activity</label>
         <select id="f_member" ${dis}>${memberOptions}</select>
@@ -3463,7 +3465,7 @@ function renderModal(){
         </div>
         <div style="display:flex;gap:8px;">
           <button class="btn ghost" onclick="closeModal()">Cancel</button>
-          <button class="btn primary" onclick="saveEvent()">Save</button>
+          <button class="btn primary" id="activity-save" onclick="saveEvent()">Save</button>
         </div>`}
       </div>
     </div>
@@ -4912,6 +4914,7 @@ function enhancePresentation(root){
 }
 
 function render(){
+  window.tracklineCalendarVoice?.beforeRender();
   // Every render() call fully replaces root.innerHTML — including <main>,
   // the app's one scroll container — so a brand-new <main> always starts
   // at scrollTop 0. Without this, any action that re-renders (which is
@@ -4930,6 +4933,7 @@ function render(){
   if(newMain) newMain.scrollTop = prevScrollTop;
   fitCalendarViewport(boardScroll);
   enhancePresentation(document.getElementById('root'));
+  window.tracklineCalendarVoice?.afterRender();
   const restoredFocus=focusedId&&document.getElementById(focusedId);
   if(restoredFocus) restoredFocus.focus({preventScroll:true});
   else {
@@ -5143,6 +5147,7 @@ function requireAuth(){
 function openAdd(prefill){
   if(!isParentLoggedIn()) return;
   if(!requireAuth()) return;
+  window.tracklineCalendarVoice?.reset();
   ui.modalOpen = true;
   ui.editingId = null;
   ui.editingOccurrenceDate = null;
@@ -5150,6 +5155,7 @@ function openAdd(prefill){
   render();
 }
 function openEdit(id, occurrenceDate){
+  window.tracklineCalendarVoice?.reset();
   ui.modalOpen = true;
   ui.editingId = id;
   ui.editingOccurrenceDate = occurrenceDate || selectedDateISO();
@@ -5157,6 +5163,7 @@ function openEdit(id, occurrenceDate){
   render();
 }
 function closeModal(){
+  window.tracklineCalendarVoice?.reset();
   ui.modalOpen = false; ui.editingId = null; ui.editingOccurrenceDate = null; ui.formPrefill = null;
   render();
 }
@@ -5193,6 +5200,7 @@ function saveEvent(){
   if(!isParentLoggedIn()) return;
   if(ui.editingId && !isParentLoggedIn()) return; // editing existing: parent only
   if(!ui.editingId && !isLoggedIn()) return; // creating new: must be logged in
+  if(!ui.editingId && window.tracklineCalendarVoice && !tracklineCalendarVoice.canSave()) return;
   const title = document.getElementById('f_title').value.trim() || 'Untitled';
   const memberId = document.getElementById('f_member').value;
   const recurrence = currentRecurMode();
