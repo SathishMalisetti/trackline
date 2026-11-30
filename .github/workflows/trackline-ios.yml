@@ -1,0 +1,26 @@
+name: Trackline iOS build
+
+on:
+  push:
+    branches: [feat/trackline-voice-assistant, main]
+    paths: ['ios/**', '.github/workflows/trackline-ios.yml']
+  pull_request:
+    paths: ['ios/**', '.github/workflows/trackline-ios.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build unsigned iOS Simulator app
+        working-directory: ios
+        run: xcodebuild -project Trackline.xcodeproj -scheme Trackline -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

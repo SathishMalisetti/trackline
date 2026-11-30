@@ -24,6 +24,7 @@ global.fetch = async (url, options) => {
 };
 
 const handler = require('../calendar-voice');
+const saveActivity = require('../calendar-activity');
 const recording = { familyId: 'F1', mimeType: 'audio/mp4', audio: Buffer.from('sample').toString('base64') };
 const transcript = { body: { text: 'సోమవారం సాయంత్రం ఐదింటికి Kid basketball calendarలో పెట్టు' } };
 const completion = draft => ({
@@ -115,4 +116,71 @@ test('an upstream failure returns a retryable error without provider details', a
   assert.equal(result.status, 502);
   assert.doesNotMatch(result.body.error, /private-provider-message|openai-test/);
   assert.equal(calls.length, 4);
+});
+
+test('the assistant can read today’s tasks while calendar-only recording rejects that intent', async () => {
+  const provider = [transcript, completion({ kind: 'tasks_today', person: '@me' })];
+  const result = await request({ body: { ...recording, mode: 'assistant' }, provider });
+  assert.deepEqual(result, { status: 200, body: { remaining: 19, command: 'tasks_today', person: '@me' } });
+  assert.equal(calls.length, 5);
+  assert.equal((await request({ provider })).status, 422);
+});
+
+test('assistant follow-ups share only bounded unsaved draft fields with the parser', async () => {
+  const result = await request({
+    body: { ...recording, mode: 'assistant', pending: { title: 'Basketball', date: '2026-11-30', familyName: 'private', notes: 'a'.repeat(700) } },
+    provider: [transcript, completion({ kind: 'activity', title: 'Basketball', date: '2026-11-30', startTime: '17:00', person: 'Kid' })],
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.command, 'activity');
+  assert.equal(result.body.draft.startTime, '17:00');
+  const input = JSON.parse(JSON.parse(calls.at(-1).options.body).input);
+  assert.equal(input.pending.title, 'Basketball');
+  assert.equal(input.pending.notes.length, 500);
+  assert.equal(input.pending.familyName, undefined);
+});
+
+const activity = {
+  requestId: '413ad0a1-80aa-4c11-8a5c-6c963f37985b', familyId: 'F1', memberId: 'kid1', color: '#4C8577',
+  activity: { title: 'Basketball', date: '2026-11-30', startTime: '17:00' },
+};
+
+async function saveRequest(body, replies, role = 'parent') {
+  calls = [];
+  supabaseReplies = [
+    { id: 'user', email: 'user@example.test' },
+    [{ family_id: 'F1', member_id: 'm1', role }],
+    ...replies,
+  ];
+  openAIReplies = [];
+  const context = {};
+  await saveActivity(context, { method: 'POST', headers: { authorization: 'Bearer fixture' }, body });
+  return { status: context.res.status, body: JSON.parse(context.res.body) };
+}
+
+test('the assistant saves exactly one family event and accepts an identical retry', async () => {
+  const response = await saveRequest(activity, [[{ id: 'kid1' }], [{ id: activity.requestId }]]);
+  assert.equal(response.status, 200);
+  assert.equal(response.body.event.id, activity.requestId);
+  assert.equal(response.body.event.start, 1020);
+  assert.equal(response.body.event.end, 1050);
+  assert.deepEqual(response.body.event.days, [0]);
+  assert.equal(calls.length, 4);
+  const write = calls.at(-1);
+  assert.match(write.url, /\/events\?on_conflict=id$/);
+  assert.match(write.options.headers.Prefer, /ignore-duplicates/);
+  const row = JSON.parse(write.options.body);
+  assert.equal(row.family_id, 'F1');
+  assert.equal(row.member_id, 'kid1');
+  assert.deepEqual(await saveRequest(activity, [[{ id: 'kid1' }], [], [row]]), response);
+  assert.match(calls.at(-1).url, /family_id=eq\.F1$/);
+  assert.equal((await saveRequest(activity, [[{ id: 'kid1' }], [], [{ ...row, title: 'Different' }]])).status, 409);
+});
+
+test('assistant writes require an authorized parent, a family member and complete scheduling details', async () => {
+  assert.equal((await saveRequest(activity, [], 'kid')).status, 403);
+  assert.equal((await saveRequest({ ...activity, familyId: 'F2' }, [])).status, 403);
+  assert.equal((await saveRequest(activity, [[]])).status, 403);
+  assert.equal((await saveRequest({ ...activity, activity: { title: 'Basketball' } }, [[{ id: 'kid1' }]])).status, 400);
+  assert.equal(calls.length, 3);
 });
