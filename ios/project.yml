@@ -1,0 +1,20 @@
+name: Trackline
+options:
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  Trackline:
+    type: application
+    platform: iOS
+    sources: [Trackline]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.trackline.family
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Trackline
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Trackline records your spoken calendar and task requests when you start a voice session.
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
